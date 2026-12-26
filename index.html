@@ -1,0 +1,1179 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>测测你的真实精神状态</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #070714;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    touch-action: manipulation;
+  }
+  #stage-wrap {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 25%, #19133d 0%, #070714 82%);
+  }
+  canvas {
+    display: block;
+    touch-action: manipulation;
+    box-shadow: 0 22px 75px rgba(0, 0, 0, 0.72);
+  }
+</style>
+</head>
+<body>
+<div id="stage-wrap">
+  <canvas id="game"></canvas>
+</div>
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. 基础配置与赛博霓虹心电波美术卡（严格避开右侧 1/6 与底部安全区）
+  // =========================================================================
+  const W = 720;
+  const H = 1280;
+  const SAFE_RIGHT = 588;
+  const UNLOCK_KEY = 'mental_test_unlocked_v1';
+
+  const C = {
+    bgTop: '#09091A',
+    bgMid: '#131030',
+    bgBot: '#090A1C',
+    cyan: '#00F5D4',
+    pink: '#FF2E93',
+    violet: '#9B5DE5',
+    yellow: '#FFD23F',
+    orange: '#FF6B35',
+    cardBg: 'rgba(18, 20, 48, 0.86)',
+    cardBorder: 'rgba(155, 93, 229, 0.55)',
+    ink: '#0A0B18',
+    white: '#FFFFFF',
+    subText: '#B8C4E0'
+  };
+
+  // 五大精神状态维度：[发疯值, 社恐值, 嘴硬值, 搞钱欲, 熬夜力]
+  const DIMS = ['发疯值', '社恐值', '嘴硬值', '搞钱欲', '熬夜力'];
+
+  // 6 道高共鸣灵魂考题（每选项自带专属毒舌即时读心判词 + 主题反馈色！）
+  const QUESTIONS = [
+    {
+      tag: '深夜监控',
+      title: '凌晨 1:30，手机还剩 8% 电量，',
+      title2: '你此刻大概率正在？',
+      options: [
+        { key: 'A', text: '边充电边刷：再看最后一条就睡', roast: '⚡ 读心成功：你的“最后一条”≈40分钟', color: C.pink, stats: [12, 8, 22, 6, 30] },
+        { key: 'B', text: '黑着灯在脑内自导自演爽剧', roast: '⚡ 脑波异常：奥斯卡欠你一座小金人', color: C.violet, stats: [26, 20, 10, 5, 24] },
+        { key: 'C', text: '突然复盘 3 年前说错的一句尬话', roast: '⚡ 扫描命中：那人早忘了，就你还在循环', color: C.cyan, stats: [18, 28, 16, 4, 22] },
+        { key: 'D', text: '已经睡了（假的，刚点完炸鸡外卖）', roast: '⚡ 诚实度 0%：嘴硬王者就是你吧', color: C.yellow, stats: [16, 6, 28, 14, 24] }
+      ]
+    },
+    {
+      tag: '社交电量',
+      title: '周末约好的聚会突然被取消，',
+      title2: '你内心最真实的第一反应？',
+      options: [
+        { key: 'A', text: '嘴上回“好可惜呀”，心里放起烟花', roast: '⚡ 电量+100%：高级礼貌社恐实锤！', color: C.cyan, stats: [10, 30, 26, 6, 10] },
+        { key: 'B', text: '原地封印在床上，今天绝不洗头', roast: '⚡ 监测到极乐信号：躺平才是终极奥义', color: C.violet, stats: [18, 26, 12, 6, 20] },
+        { key: 'C', text: '刚好省下 300 块，顺手看眼副业', roast: '⚡ 财神附体：你满脑子都是搞钱啊！', color: C.yellow, stats: [8, 10, 14, 32, 10] },
+        { key: 'D', text: '秒换下家继续约，在家呆不住一秒', roast: '⚡ E人警报：你的社交电池是核能做的？', color: C.orange, stats: [24, 4, 10, 14, 18] }
+      ]
+    },
+    {
+      tag: '情绪防线',
+      title: '被人莫名其妙阴阳了一句，',
+      title2: '当时的你表面和内心分别是？',
+      options: [
+        { key: 'A', text: '笑回“嗯嗯好的”，洗澡时赢回吵架', roast: '⚡ 经典复盘：浴室辩论赛十连冠选手', color: C.cyan, stats: [14, 24, 28, 6, 14] },
+        { key: 'B', text: '情绪稳定微笑，脑内已把他发配边疆', roast: '⚡ 核能警告：表面佛系，内里核电站！', color: C.pink, stats: [30, 14, 24, 8, 10] },
+        { key: 'C', text: '当场优雅怼回去，绝不受一秒委屈', roast: '⚡ 爽感拉满：这才是现代人该有的精神状态', color: C.orange, stats: [28, 4, 10, 16, 10] },
+        { key: 'D', text: '懒得理他，这工资不配消耗我脑细胞', roast: '⚡ 人间清醒：情绪价值是要另付费的！', color: C.yellow, stats: [12, 14, 16, 30, 8] }
+      ]
+    },
+    {
+      tag: '暴富测试',
+      title: '如果银行卡突然天降 500 万，',
+      title2: '明天早上你第一件事干嘛？',
+      options: [
+        { key: 'A', text: '照常去上班，专门盯着老板笑', roast: '⚡ 精神领先十年：带薪欣赏老板破防！', color: C.pink, stats: [32, 6, 20, 14, 12] },
+        { key: 'B', text: '静音辞职不发圈，偷偷吃顿顶级烤肉', roast: '⚡ 隐身富豪：闷声发大财的最高境界', color: C.cyan, stats: [10, 26, 16, 24, 10] },
+        { key: 'C', text: '先拉黑闹钟，直接睡到下午三点', roast: '⚡ 睡眠欠费严重：你是真的困惨了', color: C.violet, stats: [16, 20, 12, 10, 32] },
+        { key: 'D', text: '立刻算大额存单利息，绝不乱花一分', roast: '⚡ 华尔街在逃总监：这钱到你手里稳了', color: C.yellow, stats: [6, 10, 14, 34, 8] }
+      ]
+    },
+    {
+      tag: '微信应激',
+      title: '收到一条没说事的“在吗？”，',
+      title2: '你的手指本能反应是？',
+      options: [
+        { key: 'A', text: '装没看见，等对方发完事再决定回不回', roast: '⚡ 防御拉满：已读不回是最后的温柔', color: C.cyan, stats: [12, 30, 22, 8, 10] },
+        { key: 'B', text: '心跳瞬间 120，大脑闪过 8 种坏消息', roast: '⚡ 过度警惕：你的神经紧绷得像吉他弦', color: C.pink, stats: [24, 24, 14, 8, 18] },
+        { key: 'C', text: '礼貌秒回“在的~”，其实已经在翻白眼', roast: '⚡ 职场演技派：表面甜美，内心狂躁', color: C.violet, stats: [22, 12, 30, 12, 10] },
+        { key: 'D', text: '直接回：“借钱不在，发财随时在”', roast: '⚡ 喜剧人附体：主打一个真诚且清醒', color: C.yellow, stats: [20, 6, 16, 28, 10] }
+      ]
+    },
+    {
+      tag: '出厂标签',
+      title: '最后一步：选一张贴在额头上的',
+      title2: '今日出厂警示标签！',
+      options: [
+        { key: 'A', text: '【表面冷静 · 内里核电站】', roast: '⚡ 解码完成：正在生成你的终极体检单…', color: C.pink, stats: [30, 12, 26, 8, 12] },
+        { key: 'B', text: '【电量常年 5% · 间歇性发疯】', roast: '⚡ 解码完成：正在生成你的终极体检单…', color: C.violet, stats: [26, 22, 12, 6, 28] },
+        { key: 'C', text: '【给我打钱 · 立马痊愈】', roast: '⚡ 解码完成：正在生成你的终极体检单…', color: C.yellow, stats: [10, 10, 16, 34, 10] },
+        { key: 'D', text: '【已读乱回 · 礼貌社恐】', roast: '⚡ 解码完成：正在生成你的终极体检单…', color: C.cyan, stats: [18, 30, 22, 8, 14] }
+      ]
+    }
+  ];
+
+  // 6 大 SSR/UR 终极精神状态人格档案
+  const ARCHETYPES = [
+    {
+      id: 'nuclear',
+      rarity: 'SSR · 全网仅 3.8%',
+      badge: '⚡',
+      name: '表面佛系·内里核电站',
+      accent: C.pink,
+      verdict: '嘴上永远说着“都行没事”，脑内其实已经炸平三条街。忍耐力极强，但一旦踩到红线直接开启核爆模式。',
+      partner: '💸 搞钱清醒派',
+      rx: '处方：今日宜发疯 5 分钟，忌深夜内耗'
+    },
+    {
+      id: 'owl',
+      rarity: 'UR · 全网仅 2.4%',
+      badge: '🌙',
+      name: '凌晨三点哲学家',
+      accent: C.violet,
+      verdict: '白天电量常年 5% 行尸走肉，一到半夜突然大脑超频，复盘人生、规划未来、顺便想点一顿夜宵。',
+      partner: '🛸 已读乱回艺术家',
+      rx: '处方：放下手机，你的“最后一条”已经超时'
+    },
+    {
+      id: 'money',
+      rarity: 'SP · 全网仅 5.1%',
+      badge: '💸',
+      name: '人间清醒搞钱派',
+      accent: C.yellow,
+      verdict: '情绪可以偶尔波动，但余额必须稳步上升。看透了一切画大饼话术，只要给够钱你甚至能笑着加班。',
+      partner: '⚡ 表面佛系核电站',
+      rx: '处方：继续保持清醒，暴富指日可待'
+    },
+    {
+      id: 'introvert',
+      rarity: 'SR · 全网仅 7.9%',
+      badge: '🫧',
+      name: '高级礼貌社恐天花板',
+      accent: C.cyan,
+      verdict: '社交礼仪满分但电量极低，朋友临时取消聚会是你人生中最高级的精神按摩，独处时才真正活过来。',
+      partner: '🔥 嘴硬心软反差刺客',
+      rx: '处方：周末关机独处，拒绝无效社交'
+    },
+    {
+      id: 'tsundere',
+      rarity: 'SSR · 全网仅 4.6%',
+      badge: '🔥',
+      name: '嘴硬心软反差刺客',
+      accent: C.orange,
+      verdict: '口头禅是“我没事别管我”，实际上一杯奶茶或一句真诚夸奖就能让你原地满血复活，嘴最硬心最软。',
+      partner: '🫧 高级礼貌社恐',
+      rx: '处方：少逞强，今晚奖励自己一顿火锅'
+    },
+    {
+      id: 'chaos',
+      rarity: 'UR · 全网仅 1.9%',
+      badge: '🛸',
+      name: '已读乱回发疯艺术家',
+      accent: '#FF4DFF',
+      verdict: '精神状态领先人类十年！不内耗自己、专治各种矫情，用最平静的语气说出最让老板沉默的实话。',
+      partner: '🌙 凌晨三点哲学家',
+      rx: '处方：无需治疗，请继续领先时代'
+    }
+  ];
+
+  // =========================================================================
+  // 2. Canvas DPR 初始化
+  // =========================================================================
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  let viewScale = 1;
+  let dpr = 1;
+
+  function resizeCanvas() {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const ratio = W / H;
+    let cssW = vw;
+    let cssH = vh;
+    if (vw / vh > ratio) {
+      cssH = vh;
+      cssW = Math.round(vh * ratio);
+    } else {
+      cssW = vw;
+      cssH = Math.round(vw / ratio);
+    }
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    viewScale = cssW / W;
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  // =========================================================================
+  // 3. WebAudio 赛博电子脉冲 & 心跳扫描音效引擎（零外部请求）
+  // =========================================================================
+  const AudioEngine = {
+    ctx: null,
+    muted: false,
+
+    unlock() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    },
+
+    vibrate(pat) {
+      if (this.muted) return;
+      try {
+        if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate(pat);
+      } catch (_) {}
+    },
+
+    // 点击选项瞬间：低音冲击 + 递进式科技水晶音（第1题到第6题音高逐级拉升！）
+    playSelect(qIdx) {
+      this.vibrate([20, 16, 28]);
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const baseFreqs = [392.0, 440.0, 493.88, 523.25, 587.33, 659.25];
+      const f0 = baseFreqs[qIdx % baseFreqs.length];
+
+      // 1. Sub-bass 电子震感
+      const sub = this.ctx.createOscillator();
+      const sg = this.ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(140, now);
+      sub.frequency.exponentialRampToValueAtTime(48, now + 0.14);
+      sg.gain.setValueAtTime(0.28, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      sub.connect(sg).connect(this.ctx.destination);
+      sub.start(now);
+      sub.stop(now + 0.17);
+
+      // 2. 双音赛博水晶扫频
+      [f0, f0 * 1.5].forEach((freq, i) => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = i === 0 ? 'triangle' : 'sine';
+        const t = now + i * 0.045;
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.04, t + 0.18);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.18, t + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+        osc.connect(g).connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.26);
+      });
+    },
+
+    // 终极解码扫描音
+    playDecode() {
+      this.vibrate([25, 35, 25, 35, 65]);
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      for (let i = 0; i < 6; i++) {
+        const t = now + i * 0.095;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(440 + i * 110, t);
+        g.gain.setValueAtTime(0.12, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+        osc.connect(g).connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.095);
+      }
+    },
+
+    // 出结果大华丽和弦
+    playReveal() {
+      this.vibrate([40, 30, 80]);
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, idx) => {
+        const t = now + idx * 0.055;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.16, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+        osc.connect(g).connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.58);
+      });
+    }
+  };
+
+  // =========================================================================
+  // 4. 状态管理、图鉴持久化与结果算法
+  // =========================================================================
+  function loadUnlocked() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(UNLOCK_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) { return []; }
+  }
+  function saveUnlocked(id) {
+    const arr = loadUnlocked();
+    if (!arr.includes(id)) {
+      arr.push(id);
+      try { localStorage.setItem(UNLOCK_KEY, JSON.stringify(arr)); } catch (_) {}
+    }
+    return arr;
+  }
+
+  // 漂浮赛博背景微粒
+  const bgStars = Array.from({ length: 34 }, () => ({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    r: 1.5 + Math.random() * 2.5,
+    sp: 12 + Math.random() * 24,
+    phase: Math.random() * Math.PI * 2
+  }));
+
+  const state = {
+    phase: 'quiz', // 'quiz' | 'decoding' | 'result'
+    qIdx: 0,
+    scores: [20, 20, 20, 20, 20], // 五维初始基底
+    selectedOpt: -1,
+    transitionTimer: 0,
+    decodeTimer: 0,
+    cardEnter: 0,
+    radarGrow: 0,
+    accent: C.cyan,
+    bpm: 78,
+    waveSpike: 0,
+    roastBanner: null, // { text, color, life }
+    result: null,
+    finalPercents: [75, 68, 82, 60, 88],
+    unlockedCount: loadUnlocked().length,
+    resultLockUntil: 0,
+
+    shockwaves: [],
+    particles: [],
+    shake: 0,
+    flashAlpha: 0,
+    flashColor: C.cyan,
+    clock: 0,
+    paused: false
+  };
+
+  // 安全区按钮坐标（严格避开右侧 x > 590 与底部 y > 1095）
+  const MUTE_BTN = { x: 526, y: 44, w: 48, h: 48 };
+  const RESTART_BTN = { x: 86, y: 974, w: 428, h: 86 };
+
+  function getOptionRect(idx) {
+    // 4 个超大易点霓虹选项卡片，x: 34..574 (w=540), y: 556..1028
+    return { x: 34, y: 554 + idx * 122, w: 540, h: 104 };
+  }
+
+  function spawnShockwave(x, y, color) {
+    state.shockwaves.push({ x, y, r: 16, maxR: 460, color, life: 0.55, maxLife: 0.55 });
+    state.shockwaves.push({ x, y, r: 8, maxR: 290, color: C.white, life: 0.36, maxLife: 0.36 });
+  }
+
+  function spawnBurst(x, y, color, count) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 140 + Math.random() * 380;
+      state.particles.push({
+        x, y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        size: 4 + Math.random() * 6,
+        color: i % 3 === 0 ? C.white : color,
+        life: 0.45 + Math.random() * 0.4,
+        maxLife: 0.85
+      });
+    }
+  }
+
+  function computeResult() {
+    // 将五维原分映射为极具传播张力的 38% ~ 99% 百分比
+    const s = state.scores;
+    const perc = s.map((v) => Math.min(99, Math.max(36, Math.round(32 + (v / 165) * 68))));
+    state.finalPercents = perc;
+
+    // 找出最突出的主维与次维映射 6 大 SSR/UR 人格
+    const [mad, shy, tough, money, night] = perc;
+    let arch = ARCHETYPES[0];
+    if (money >= mad && money >= shy && money >= night && money >= tough) {
+      arch = ARCHETYPES[2]; // 人间清醒搞钱派
+    } else if (night >= mad && night >= shy && night >= tough) {
+      arch = ARCHETYPES[1]; // 凌晨三点哲学家
+    } else if (shy >= mad && shy >= tough) {
+      arch = ARCHETYPES[3]; // 高级礼貌社恐天花板
+    } else if (tough > mad && tough >= 75) {
+      arch = ARCHETYPES[4]; // 嘴硬心软反差刺客
+    } else if (mad >= 85 && shy < 68) {
+      arch = ARCHETYPES[5]; // 已读乱回发疯艺术家
+    } else {
+      arch = ARCHETYPES[0]; // 表面佛系·内里核电站
+    }
+
+    state.result = arch;
+    state.accent = arch.accent;
+    state.unlockedCount = saveUnlocked(arch.id).length;
+  }
+
+  function resetQuiz() {
+    state.phase = 'quiz';
+    state.qIdx = 0;
+    state.scores = [20, 20, 20, 20, 20];
+    state.selectedOpt = -1;
+    state.transitionTimer = 0;
+    state.cardEnter = 0;
+    state.radarGrow = 0;
+    state.accent = C.cyan;
+    state.bpm = 78;
+    state.waveSpike = 0;
+    state.roastBanner = null;
+    state.result = null;
+    state.shockwaves = [];
+    state.particles = [];
+  }
+
+  function pickOption(idx, clickX, clickY) {
+    if (state.phase !== 'quiz' || state.selectedOpt !== -1) return;
+    const q = QUESTIONS[state.qIdx];
+    const opt = q.options[idx];
+    if (!opt) return;
+
+    state.selectedOpt = idx;
+    state.accent = opt.color;
+    state.bpm = Math.min(148, 86 + (state.qIdx + 1) * 10);
+    state.waveSpike = 1.0;
+    state.shake = 0.24;
+    state.flashAlpha = 0.24;
+    state.flashColor = opt.color;
+
+    for (let i = 0; i < 5; i++) state.scores[i] += opt.stats[i];
+
+    // 爆裂级即时视听反馈！
+    const rect = getOptionRect(idx);
+    const fx = clickX || (rect.x + rect.w / 2);
+    const fy = clickY || (rect.y + rect.h / 2);
+    spawnShockwave(fx, fy, opt.color);
+    spawnBurst(fx, fy, opt.color, 34);
+    AudioEngine.playSelect(state.qIdx);
+
+    state.roastBanner = { text: opt.roast, color: opt.color, life: 0.78, maxLife: 0.78 };
+    state.transitionTimer = 0.78;
+  }
+
+  // =========================================================================
+  // 5. 纯单击输入与切后台保护
+  // =========================================================================
+  function getPt(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left) / viewScale,
+      y: (e.clientY - rect.top) / viewScale
+    };
+  }
+  function inRect(p, r) {
+    return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.isPrimary === false) return;
+    e.preventDefault();
+    AudioEngine.unlock();
+    const pt = getPt(e);
+
+    if (inRect(pt, MUTE_BTN)) {
+      AudioEngine.muted = !AudioEngine.muted;
+      return;
+    }
+
+    if (state.phase === 'result') {
+      if (performance.now() < state.resultLockUntil) return;
+      if (inRect(pt, RESTART_BTN)) {
+        AudioEngine.playSelect(0);
+        resetQuiz();
+      }
+      return;
+    }
+
+    if (state.phase === 'quiz' && state.selectedOpt === -1) {
+      for (let i = 0; i < 4; i++) {
+        if (inRect(pt, getOptionRect(i))) {
+          pickOption(i, pt.x, pt.y);
+          return;
+        }
+      }
+    }
+  }, { passive: false });
+
+  document.addEventListener('visibilitychange', () => {
+    state.paused = document.hidden;
+    if (document.hidden && AudioEngine.ctx && AudioEngine.ctx.state === 'running') {
+      AudioEngine.ctx.suspend().catch(() => {});
+    } else if (!document.hidden && AudioEngine.ctx && AudioEngine.ctx.state === 'suspended' && !AudioEngine.muted) {
+      AudioEngine.ctx.resume().catch(() => {});
+    }
+  });
+  window.addEventListener('blur', () => { state.paused = true; });
+  window.addEventListener('focus', () => { state.paused = false; });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    AudioEngine.unlock();
+    if (state.phase === 'quiz') {
+      const map = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3 };
+      if (e.code in map) pickOption(map[e.code]);
+    } else if (state.phase === 'result' && e.code === 'Space') {
+      if (performance.now() >= state.resultLockUntil) resetQuiz();
+    }
+  });
+
+  // =========================================================================
+  // 6. 主更新循环
+  // =========================================================================
+  function update(dt) {
+    if (state.paused) return;
+    state.clock += dt;
+
+    state.cardEnter = Math.min(1, state.cardEnter + dt * 4.2);
+    if (state.shake > 0) state.shake = Math.max(0, state.shake - dt);
+    if (state.flashAlpha > 0) state.flashAlpha = Math.max(0, state.flashAlpha - dt * 1.8);
+    if (state.waveSpike > 0) state.waveSpike = Math.max(0, state.waveSpike - dt * 1.9);
+
+    if (state.roastBanner) {
+      state.roastBanner.life -= dt;
+      if (state.roastBanner.life <= 0) state.roastBanner = null;
+    }
+
+    // 选项反馈结束后自动丝滑切下一题或进入解码动画
+    if (state.phase === 'quiz' && state.selectedOpt !== -1) {
+      state.transitionTimer -= dt;
+      if (state.transitionTimer <= 0) {
+        state.selectedOpt = -1;
+        if (state.qIdx < QUESTIONS.length - 1) {
+          state.qIdx += 1;
+          state.cardEnter = 0;
+        } else {
+          state.phase = 'decoding';
+          state.decodeTimer = 0.92;
+          AudioEngine.playDecode();
+        }
+      }
+    } else if (state.phase === 'decoding') {
+      state.decodeTimer -= dt;
+      if (state.decodeTimer <= 0) {
+        computeResult();
+        state.phase = 'result';
+        state.radarGrow = 0;
+        state.resultLockUntil = performance.now() + 450;
+        state.flashAlpha = 0.35;
+        state.flashColor = state.result.accent;
+        spawnShockwave(304, 460, state.result.accent);
+        spawnBurst(304, 460, state.result.accent, 42);
+        AudioEngine.playReveal();
+      }
+    } else if (state.phase === 'result') {
+      state.radarGrow = Math.min(1, state.radarGrow + dt * 2.4);
+    }
+
+    // 冲击波与粒子
+    for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+      const sw = state.shockwaves[i];
+      sw.life -= dt;
+      if (sw.life <= 0) { state.shockwaves.splice(i, 1); continue; }
+      const p = 1 - sw.life / sw.maxLife;
+      sw.r = 16 + (sw.maxR - 16) * (1 - Math.pow(1 - p, 3));
+    }
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) { state.particles.splice(i, 1); continue; }
+      p.vx *= 0.95;
+      p.vy *= 0.95;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+
+    for (const st of bgStars) {
+      st.y -= st.sp * dt;
+      if (st.y < -10) { st.y = H + 10; st.x = Math.random() * W; }
+    }
+  }
+
+  // =========================================================================
+  // 7. 渲染系统（赛博心电波 + 呼吸脑波核 + 高反馈选项卡 + 五维雷达体检单）
+  // =========================================================================
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function easeOutBack(x) {
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+  }
+
+  function drawCyberBackground() {
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, C.bgTop);
+    bg.addColorStop(0.48, C.bgMid);
+    bg.addColorStop(1, C.bgBot);
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // 顶部霓虹氛围光晕（随选择色实时变幻！）
+    const glow = ctx.createRadialGradient(304, 290, 20, 304, 290, 360);
+    glow.addColorStop(0, state.accent + '36');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, 720);
+
+    // 极细科技网格
+    ctx.strokeStyle = 'rgba(155, 93, 229, 0.08)';
+    ctx.lineWidth = 1.5;
+    for (let x = 0; x < W; x += 60) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    }
+    for (let y = 0; y < H; y += 60) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+
+    // 漂浮星尘
+    for (const st of bgStars) {
+      const a = 0.25 + 0.45 * Math.abs(Math.sin(state.clock * 2 + st.phase));
+      ctx.fillStyle = `rgba(255, 255, 255, ${a})`;
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 实时动态心电/脑波示波器 + 呼吸脉冲灵魂核心球（首屏 0 秒锁眼球！）
+  function drawBrainwaveCore() {
+    const cy = 248;
+    const amp = 18 + state.waveSpike * 52 + (state.phase === 'decoding' ? 38 : 0);
+    const freq = state.phase === 'decoding' ? 18 : 6.5;
+
+    ctx.save();
+    // 动态霓虹心电波线
+    ctx.strokeStyle = state.accent;
+    ctx.lineWidth = 4;
+    ctx.shadowColor = state.accent;
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    for (let x = 26; x <= 582; x += 6) {
+      const nx = (x - 26) / 556;
+      const env = Math.sin(nx * Math.PI);
+      const beat = Math.sin(nx * 24 - state.clock * freq) * Math.cos(nx * 9 + state.clock * 3);
+      const spike = Math.exp(-Math.pow((nx - ((state.clock * 0.75) % 1)) * 12, 2)) * (26 + state.waveSpike * 42);
+      const y = cy + (beat * amp + spike * Math.sin(nx * 60)) * env;
+      if (x === 26) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // 居中脉冲脑波核心球（位于安全区居中 x=304）
+    const cx = 304;
+    const pulse = 1 + Math.sin(state.clock * (state.bpm / 14)) * 0.08 + state.waveSpike * 0.22;
+    ctx.translate(cx, cy);
+    ctx.scale(pulse, pulse);
+
+    // 外旋虚线环
+    ctx.save();
+    ctx.rotate(state.clock * (state.phase === 'decoding' ? 6 : 1.1));
+    ctx.strokeStyle = state.accent;
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([16, 12]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 74, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // 核心发光球体
+    const cg = ctx.createRadialGradient(-16, -16, 8, 0, 0, 56);
+    cg.addColorStop(0, C.white);
+    cg.addColorStop(0.45, state.accent);
+    cg.addColorStop(1, '#1B1145');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.arc(0, 0, 54, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 核心表情/状态图标
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = C.ink;
+    ctx.font = '900 34px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const icon = state.phase === 'decoding' ? '🧬' : (state.waveSpike > 0.2 ? '⚡' : '🧠');
+    ctx.fillText(icon, 0, 2);
+    ctx.restore();
+  }
+
+  function drawQuizScreen() {
+    const q = QUESTIONS[state.qIdx];
+    const enter = easeOutBack(state.cardEnter);
+
+    // 1. 顶部进度条与心率 BPM 监视器（严格避开右侧 1/6）
+    ctx.save();
+    ctx.fillStyle = C.white;
+    ctx.font = '900 26px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('精神状态实测', 34, 66);
+
+    // 实时心率小胶囊
+    roundRect(ctx, 214, 48, 148, 36, 18);
+    ctx.fillStyle = 'rgba(255, 46, 147, 0.2)';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = C.pink;
+    ctx.stroke();
+    ctx.fillStyle = '#FF85BE';
+    ctx.font = '900 18px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`♥ ${state.bpm} BPM`, 288, 67);
+
+    // 进度条 6 段
+    for (let i = 0; i < QUESTIONS.length; i++) {
+      const bx = 34 + i * 91;
+      roundRect(ctx, bx, 108, 82, 12, 6);
+      ctx.fillStyle = i < state.qIdx
+        ? C.cyan
+        : (i === state.qIdx ? state.accent : 'rgba(255,255,255,0.14)');
+      ctx.fill();
+    }
+
+    ctx.fillStyle = C.subText;
+    ctx.font = 'bold 18px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`STAGE 0${state.qIdx + 1} / 06 · ${q.tag}`, 34, 144);
+    ctx.restore();
+
+    drawBrainwaveCore();
+
+    // 2. 灵魂拷问大题卡（居中安全区 x: 34..574）
+    ctx.save();
+    const qOffset = (1 - enter) * 40;
+    ctx.translate(0, qOffset);
+    roundRect(ctx, 34, 366, 540, 152, 26);
+    ctx.fillStyle = C.cardBg;
+    ctx.fill();
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = state.accent;
+    ctx.stroke();
+
+    // 左上角高能标签
+    roundRect(ctx, 56, 350, 134, 34, 17);
+    ctx.fillStyle = state.accent;
+    ctx.fill();
+    ctx.fillStyle = C.ink;
+    ctx.font = '900 18px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`Q${state.qIdx + 1} · 直觉选`, 123, 368);
+
+    ctx.fillStyle = C.white;
+    ctx.font = '900 31px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(q.title, 304, 424);
+    ctx.fillStyle = C.yellow;
+    ctx.fillText(q.title2, 304, 474);
+    ctx.restore();
+
+    // 3. 四个超大高对比霓虹选项按钮（严格在安全区内）
+    q.options.forEach((opt, idx) => {
+      const r = getOptionRect(idx);
+      const isSelected = state.selectedOpt === idx;
+      const isDimmed = state.selectedOpt !== -1 && !isSelected;
+      const slideX = (1 - Math.min(1, state.cardEnter * 1.15 - idx * 0.06)) * (idx % 2 === 0 ? -70 : 70);
+
+      ctx.save();
+      ctx.globalAlpha = isDimmed ? 0.36 : 1;
+      ctx.translate(r.x + r.w / 2 + Math.max(0, slideX) * (idx % 2 === 0 ? -1 : 1), r.y + r.h / 2);
+      if (isSelected) ctx.scale(1.04, 1.04);
+
+      roundRect(ctx, -r.w / 2, -r.h / 2, r.w, r.h, 24);
+      ctx.fillStyle = isSelected ? opt.color : 'rgba(20, 24, 58, 0.9)';
+      ctx.fill();
+      ctx.lineWidth = isSelected ? 5 : 3;
+      ctx.strokeStyle = isSelected ? C.white : 'rgba(155, 93, 229, 0.55)';
+      ctx.stroke();
+
+      // 左侧 A/B/C/D 炫彩圆徽章
+      ctx.beginPath();
+      ctx.arc(-r.w / 2 + 44, 0, 24, 0, Math.PI * 2);
+      ctx.fillStyle = isSelected ? C.ink : opt.color;
+      ctx.fill();
+      ctx.fillStyle = isSelected ? opt.color : C.ink;
+      ctx.font = '900 24px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(opt.key, -r.w / 2 + 44, 1);
+
+      // 选项文案
+      ctx.fillStyle = isSelected ? C.ink : C.white;
+      ctx.font = '900 25px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(opt.text, -r.w / 2 + 82, 2);
+
+      ctx.restore();
+    });
+
+    // 首题底部极简引导
+    if (state.qIdx === 0 && state.selectedOpt === -1) {
+      ctx.fillStyle = 'rgba(184, 196, 224, 0.85)';
+      ctx.font = 'bold 19px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('👆 别犹豫！凭第一直觉单击选项，6 题出专属脑波体检单', 304, 1068);
+    }
+
+    // 4. 毒舌读心即时弹幕贴纸（点击选项瞬间斜贴砸出！）
+    if (state.roastBanner) {
+      const rb = state.roastBanner;
+      const p = 1 - rb.life / rb.maxLife;
+      const sc = p < 0.2 ? easeOutBack(p / 0.2) : 1;
+      ctx.save();
+      ctx.translate(304, 514);
+      ctx.rotate(-0.04);
+      ctx.scale(sc, sc);
+      ctx.font = '900 24px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+      const tw = ctx.measureText(rb.text).width;
+      const bw = Math.min(548, Math.max(300, tw + 46));
+      roundRect(ctx, -bw / 2, -34, bw, 68, 18);
+      ctx.fillStyle = C.ink;
+      ctx.fill();
+      ctx.lineWidth = 4.5;
+      ctx.strokeStyle = rb.color;
+      ctx.stroke();
+
+      ctx.fillStyle = rb.color;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(rb.text, 0, 1);
+      ctx.restore();
+    }
+  }
+
+  function drawDecodingScreen() {
+    drawBrainwaveCore();
+    ctx.save();
+    ctx.fillStyle = C.white;
+    ctx.font = '900 36px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🧬 正在解码你的深层脑波…', 304, 470);
+
+    const prog = 1 - Math.max(0, state.decodeTimer) / 0.92;
+    roundRect(ctx, 84, 535, 440, 26, 13);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    ctx.fill();
+    roundRect(ctx, 84, 535, Math.max(24, 440 * prog), 26, 13);
+    ctx.fillStyle = C.cyan;
+    ctx.fill();
+
+    ctx.fillStyle = C.yellow;
+    ctx.font = 'bold 22px monospace';
+    ctx.fillText(`ANALYZING... ${Math.round(prog * 100)}%`, 304, 594);
+    ctx.restore();
+  }
+
+  // 动态霓虹五维人格雷达图
+  function drawRadar(cx, cy, radius, percents, grow, accent) {
+    ctx.save();
+    // 3 层同心五边形网格
+    for (let ring = 1; ring <= 3; ring++) {
+      const r = (radius * ring) / 3;
+      ctx.beginPath();
+      for (let i = 0; i < 5; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI * 2) / 5;
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(184, 196, 224, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // 5 条辐射轴 + 维度名与百分比
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI * 2) / 5;
+      const x = cx + Math.cos(a) * radius;
+      const y = cy + Math.sin(a) * radius;
+      ctx.strokeStyle = 'rgba(184, 196, 224, 0.2)';
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
+
+      const lx = cx + Math.cos(a) * (radius + 54);
+      const ly = cy + Math.sin(a) * (radius + 32);
+      ctx.fillStyle = C.white;
+      ctx.font = '900 18px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${DIMS[i]} ${percents[i]}%`, lx, ly);
+    }
+
+    // 玩家发光数据多边形
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI * 2) / 5;
+      const val = (percents[i] / 100) * radius * easeOutBack(grow);
+      const x = cx + Math.cos(a) * val;
+      const y = cy + Math.sin(a) * val;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = accent + '48';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = accent;
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 12;
+    ctx.stroke();
+
+    // 顶点亮珠
+    ctx.shadowBlur = 0;
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI * 2) / 5;
+      const val = (percents[i] / 100) * radius * easeOutBack(grow);
+      ctx.fillStyle = C.white;
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * val, cy + Math.sin(a) * val, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function wrapLines(text, maxW, font) {
+    ctx.font = font;
+    const lines = [];
+    let cur = '';
+    for (const ch of text) {
+      if (ctx.measureText(cur + ch).width > maxW && cur) {
+        lines.push(cur);
+        cur = ch;
+      } else {
+        cur += ch;
+      }
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  }
+
+  function drawResultScreen() {
+    const res = state.result;
+    if (!res) return;
+
+    // 高颜值《精神状态出厂体检报告》（严格避开右侧 1/6 与底部安全区）
+    const cardX = 30;
+    const cardY = 104;
+    const cardW = 544;
+    const cardH = 846;
+    const cx = cardX + cardW / 2;
+
+    ctx.save();
+    // 顶部图鉴进度
+    ctx.fillStyle = C.subText;
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`🧠 精神状态出厂体检报告 · 图鉴 ${state.unlockedCount}/${ARCHETYPES.length}`, 34, 66);
+
+    // 主体检卡
+    roundRect(ctx, cardX, cardY, cardW, cardH, 30);
+    ctx.fillStyle = 'rgba(15, 17, 42, 0.94)';
+    ctx.fill();
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = res.accent;
+    ctx.stroke();
+
+    // 稀有度 SSR 徽章
+    roundRect(ctx, cx - 138, cardY + 24, 276, 40, 20);
+    ctx.fillStyle = res.accent;
+    ctx.fill();
+    ctx.fillStyle = C.ink;
+    ctx.font = '900 20px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(res.rarity, cx, cardY + 45);
+
+    // 主人格称号
+    ctx.fillStyle = C.white;
+    ctx.font = '900 38px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    ctx.fillText(`${res.badge} ${res.name}`, cx, cardY + 106);
+
+    // 动态五维雷达图
+    drawRadar(cx, cardY + 306, 126, state.finalPercents, state.radarGrow, res.accent);
+
+    // 毒舌诊断判词盒
+    roundRect(ctx, cardX + 26, cardY + 494, cardW - 52, 152, 20);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const fontStr = 'bold 22px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    const lines = wrapLines(res.verdict, cardW - 96, fontStr);
+    ctx.fillStyle = '#EAF2FF';
+    ctx.textAlign = 'left';
+    lines.forEach((ln, idx) => {
+      ctx.fillText(ln, cardX + 48, cardY + 530 + idx * 34);
+    });
+
+    // 天选搭子 + 处方条
+    roundRect(ctx, cardX + 26, cardY + 664, cardW - 52, 56, 16);
+    ctx.fillStyle = res.accent + '22';
+    ctx.fill();
+    ctx.fillStyle = res.accent;
+    ctx.font = '900 21px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`💞 天选搭子：${res.partner}`, cx, cardY + 693);
+
+    ctx.fillStyle = C.subText;
+    ctx.font = 'bold 19px sans-serif';
+    ctx.fillText(res.rx, cx, cardY + 754);
+
+    // 评论区暗号晒图引导
+    ctx.fillStyle = C.yellow;
+    ctx.font = '900 21px sans-serif';
+    ctx.fillText('💬 截图去评论区报成分，看看有没有同类搭子！', cx, cardY + 806);
+
+    // 底部重测大按钮（严格在 y < 1090 安全区内）
+    const r = RESTART_BTN;
+    roundRect(ctx, r.x, r.y, r.w, r.h, 43);
+    const bg = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
+    bg.addColorStop(0, C.yellow);
+    bg.addColorStop(1, '#F59E0B');
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = C.ink;
+    ctx.stroke();
+
+    ctx.fillStyle = C.ink;
+    ctx.font = '900 32px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    ctx.fillText('单击重测 · 解锁新状态', r.x + r.w / 2, r.y + r.h / 2 + 2);
+
+    ctx.restore();
+  }
+
+  function drawTopControlsAndFX() {
+    // 静音按钮（所有阶段通用，位于安全区右上）
+    ctx.save();
+    roundRect(ctx, MUTE_BTN.x, MUTE_BTN.y, MUTE_BTN.w, MUTE_BTN.h, 14);
+    ctx.fillStyle = 'rgba(20, 24, 58, 0.85)';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+    ctx.stroke();
+    ctx.font = '24px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(AudioEngine.muted ? '🔇' : '🔊', MUTE_BTN.x + MUTE_BTN.w / 2, MUTE_BTN.y + MUTE_BTN.h / 2 + 1);
+
+    // 霓虹冲击波
+    for (const sw of state.shockwaves) {
+      const a = Math.max(0, sw.life / sw.maxLife);
+      ctx.strokeStyle = sw.color;
+      ctx.globalAlpha = a * 0.85;
+      ctx.lineWidth = 8 * a;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 荧光爆裂粒子
+    for (const p of state.particles) {
+      const a = Math.max(0, p.life / p.maxLife);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (state.flashAlpha > 0) {
+      ctx.globalAlpha = state.flashAlpha;
+      ctx.fillStyle = state.flashColor;
+      ctx.fillRect(0, 0, W, H);
+    }
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    if (state.shake > 0) {
+      const m = state.shake * 14;
+      ctx.translate((Math.random() - 0.5) * m, (Math.random() - 0.5) * m);
+    }
+
+    drawCyberBackground();
+    if (state.phase === 'quiz') drawQuizScreen();
+    else if (state.phase === 'decoding') drawDecodingScreen();
+    else drawResultScreen();
+
+    drawTopControlsAndFX();
+    ctx.restore();
+  }
+
+  window.__MENTAL_TEST__ = { state, pickOption, resetQuiz };
+
+  resetQuiz();
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+    last = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
